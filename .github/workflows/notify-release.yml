@@ -1,0 +1,96 @@
+name: Notify TJ Gram Release via FCM
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send FCM topic notification
+        env:
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'EOF'
+          import base64, json, os, subprocess, tempfile, time, urllib.request
+
+          sa_raw = os.environ.get("FIREBASE_SA_JSON", "").strip()
+          if not sa_raw:
+              raise SystemExit("Missing FIREBASE_SERVICE_ACCOUNT_JSON secret")
+          sa = json.loads(sa_raw)
+
+          tag = os.environ["TAG_NAME"]
+          repo = os.environ["REPO"]
+          manifest_url = f"https://github.com/{repo}/releases/download/{tag}/update.json"
+          with urllib.request.urlopen(manifest_url, timeout=20) as resp:
+              manifest = json.loads(resp.read().decode("utf-8"))
+
+          version_code = str(manifest["versionCode"])
+          version_name = str(manifest["versionName"])
+
+          def b64u(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          now = int(time.time())
+          header = b64u(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+          claim = b64u(json.dumps({
+              "iss": sa["client_email"],
+              "scope": "https://www.googleapis.com/auth/firebase.messaging",
+              "aud": sa.get("token_uri", "https://oauth2.googleapis.com/token"),
+              "iat": now,
+              "exp": now + 3600,
+          }).encode())
+          signing_input = f"{header}.{claim}".encode("ascii")
+
+          with tempfile.NamedTemporaryFile("w", delete=False) as kf:
+              kf.write(sa["private_key"])
+              key_path = kf.name
+          try:
+              sig = subprocess.check_output(
+                  ["openssl", "dgst", "-sha256", "-sign", key_path],
+                  input=signing_input,
+              )
+          finally:
+              os.remove(key_path)
+
+          jwt_token = f"{header}.{claim}.{b64u(sig)}"
+          token_req = urllib.request.Request(
+              sa.get("token_uri", "https://oauth2.googleapis.com/token"),
+              data=f"grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion={jwt_token}".encode(),
+              headers={"Content-Type": "application/x-www-form-urlencoded"},
+          )
+          with urllib.request.urlopen(token_req, timeout=20) as resp:
+              access_token = json.loads(resp.read().decode("utf-8"))["access_token"]
+
+          project_id = sa["project_id"]
+          fcm_url = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+          payload = {
+              "message": {
+                  "topic": "tjgram-releases",
+                  "data": {
+                      "kind": "tjgram-update",
+                      "schema": "1",
+                      "packageName": "com.umedjon.tjgram",
+                      "versionCode": version_code,
+                      "versionName": version_name,
+                      "minSdk": "24",
+                  },
+                  "android": {
+                      "priority": "high",
+                  },
+              }
+          }
+          fcm_req = urllib.request.Request(
+              fcm_url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Authorization": f"Bearer {access_token}",
+                  "Content-Type": "application/json; charset=utf-8",
+              },
+          )
+          with urllib.request.urlopen(fcm_req, timeout=20) as resp:
+              print("FCM response:", resp.read().decode("utf-8"))
+          EOF
