@@ -147,7 +147,7 @@ def format_post(version_name: str, changes: list[str], size_bytes: int, release_
 
 def is_already_published(channel: str, version_name: str, api_id: int, api_hash: str, string_session: str) -> bool:
     try:
-        from telethon import TelegramClient
+        from telethon.sync import TelegramClient
         from telethon.sessions import StringSession
     except ImportError:
         raise PublishError("Telethon is required for Telegram duplicate checks") from None
@@ -196,7 +196,7 @@ def send_announcement(token: str, channel: str, text: str, apk_url: str, session
 def upload_apk(channel: str, apk_path: Path, filename: str, version_name: str, size_bytes: int, sha256: str,
                api_id: int, api_hash: str, string_session: str) -> None:
     try:
-        from telethon import TelegramClient
+        from telethon.sync import TelegramClient
         from telethon.sessions import StringSession
     except ImportError:
         raise PublishError("Telethon is required to upload the APK") from None
