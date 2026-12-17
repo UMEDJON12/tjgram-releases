@@ -21,6 +21,11 @@ class PublishHelpersTests(unittest.TestCase):
         self.assertIn("Полный список изменений:", post)
         self.assertIn("GitHub Releases", post)
 
+    def test_apk_caption_contains_only_version_and_size(self):
+        caption = publisher.build_apk_caption("1.0.10", 55_623_849)
+        self.assertEqual(caption, "<b>TJ Gram 1.0.10</b> — установочный файл (APK, 53.0 МБ)")
+        self.assertNotIn("SHA-256", caption)
+
     def test_hash_mismatch_stops_before_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
             apk = Path(tmp) / "test.apk"

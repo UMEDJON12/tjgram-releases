@@ -193,7 +193,14 @@ def send_announcement(token: str, channel: str, text: str, apk_url: str, session
             time.sleep(2 * (attempt + 1))
 
 
-def upload_apk(channel: str, apk_path: Path, filename: str, version_name: str, size_bytes: int, sha256: str,
+def build_apk_caption(version_name: str, size_bytes: int) -> str:
+    return (
+        f"<b>TJ Gram {html.escape(str(version_name), quote=True)}</b> — установочный файл "
+        f"(APK, {size_bytes / (1024 * 1024):.1f} МБ)"
+    )
+
+
+def upload_apk(channel: str, apk_path: Path, filename: str, version_name: str, size_bytes: int,
                api_id: int, api_hash: str, string_session: str) -> None:
     try:
         from telethon.sync import TelegramClient
@@ -201,10 +208,7 @@ def upload_apk(channel: str, apk_path: Path, filename: str, version_name: str, s
     except ImportError:
         raise PublishError("Telethon is required to upload the APK") from None
     client = TelegramClient(StringSession(string_session), api_id, api_hash)
-    caption = (
-        f"<b>TJ Gram {html.escape(str(version_name), quote=True)}</b> — установочный файл "
-        f"(APK, {size_bytes / (1024 * 1024):.1f} МБ)\nSHA-256: <code>{sha256}</code>"
-    )
+    caption = build_apk_caption(version_name, size_bytes)
     try:
         client.start()
         client.send_file(channel, str(apk_path), force_document=True, silent=True, parse_mode="html", caption=caption, file_name=filename)
@@ -263,7 +267,7 @@ def run(env: dict[str, str] | None = None, session: Any = requests) -> int:
             print("Already published; duplicate check found this version in the last 10 channel messages.")
             return 0
         send_announcement(bot_token, channel, post, apk_url, session)
-        upload_apk(channel, apk_path, f"TJ-Gram-{version}.apk", version, size_bytes, sha256, api_id, api_hash, string_session)
+        upload_apk(channel, apk_path, f"TJ-Gram-{version}.apk", version, size_bytes, api_id, api_hash, string_session)
         print("Telegram announcement and APK upload completed.")
     return 0
 
